@@ -64,8 +64,8 @@ const FLOOR_WORK = /Push-?Up|Handstand|Plank|Hollow|Dead Bug|Glute Bridge|Side-L
     });
     console.log('after picking a length: ' + JSON.stringify(step));
     F('picking a length asks where you are', /Where are you/i.test(step.text), step.text.slice(0, 100));
-    F('the three locations are offered', step.places.join(',') === 'Main gym,Full gym,Home',
-      JSON.stringify(step.places));
+    F('the four locations are offered, travel included',
+      step.places.join(',') === 'Main gym,Full gym,Home,On the road', JSON.stringify(step.places));
     F('no session is built before the location is known', step.planShown === false, String(step.planShown));
 
     F('no page errors', errors.length === 0, JSON.stringify(errors.map(e => e.message)));

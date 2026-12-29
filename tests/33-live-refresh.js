@@ -17,8 +17,10 @@ function session(id, dayOffset, day, exercise, sets) {
   };
 }
 
+// The adaptive program now carries the 30-day block, so the live counter
+// under test is the block's moved-days number.
 const showUp = (page) => page.evaluate(() => {
-  const m = (document.getElementById('program-panel')?.innerText || '').match(/(\d+)\s*\/\s*(\d+)/);
+  const m = (document.getElementById('program-panel')?.innerText || '').match(/(\d+)\s*of\s*(\d+)\s*moved/i);
   return m ? Number(m[1]) : null;
 });
 
@@ -40,7 +42,7 @@ const showUp = (page) => page.evaluate(() => {
     await page.evaluate(async () => { await window.logCindy(12); await new Promise(r => setTimeout(r, 400)); });
     const after = await showUp(page);
     console.log(`show-up counter: ${before} -> ${after}`);
-    F('the show-up counter ticks immediately, no reload needed',
+    F('the moved-days counter ticks immediately, no reload needed',
       before !== null && after === before + 1, `${before} -> ${after}`);
 
     const health = await page.evaluate(() =>

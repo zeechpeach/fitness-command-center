@@ -4,6 +4,13 @@
 const { boot, ok, dayStr, finish } = require('./harness/drive');
 const { realProgram } = require('./harness/seed');
 
+// Debt must never be the limiter in these scenarios - the capacity cap is
+// what is under test. Default growth targets made the expected set count
+// drift with the day of the week.
+const bigTargets = () => realProgram({ weeklyTargets: {
+  Chest: 30, Back: 30, Shoulders: 30, Quads: 30, Hamstrings: 30,
+  Glutes: 30, Biceps: 30, Triceps: 30, Core: 30, Calves: 30 } });
+
 function session(id, dayOffset, totalSets) {
   const ex = {};
   // spread sets across a few exercises so it reads like a real session
@@ -38,7 +45,7 @@ const build = (page, minutes) => page.evaluate(m => {
   // ---------- 1. Yesterday he managed 10 sets before dying: today asks for 12 ----------
   {
     const { browser, page, errors } = await boot({
-      seed: { programs: [realProgram()], workouts: [session('y', -1, 10)] }
+      seed: { programs: [bigTargets()], workouts: [session('y', -1, 10)] }
     });
     await page.waitForTimeout(700);
     const s = await build(page, 45);
@@ -58,7 +65,7 @@ const build = (page, minutes) => page.evaluate(m => {
   // ---------- 2. Capacity grows as sessions get finished ----------
   {
     const { browser, page } = await boot({
-      seed: { programs: [realProgram()], workouts: [
+      seed: { programs: [bigTargets()], workouts: [
         session('d3', -3, 10), session('d2', -2, 12), session('d1', -1, 14)
       ] }
     });
@@ -72,7 +79,7 @@ const build = (page, minutes) => page.evaluate(m => {
   // ---------- 3. A tiny drop-in does not crush capacity; no history = clock rules ----------
   {
     const { browser, page } = await boot({
-      seed: { programs: [realProgram()], workouts: [
+      seed: { programs: [bigTargets()], workouts: [
         session('big', -5, 18),
         // a 3-set lunchtime top-up must not redefine him as a 3-set athlete
         session('tiny', -1, 3)
@@ -85,7 +92,7 @@ const build = (page, minutes) => page.evaluate(m => {
       s.sets === 20, String(s.sets));
     await browser.close();
 
-    const fresh = await boot({ seed: { programs: [realProgram()], workouts: [] } });
+    const fresh = await boot({ seed: { programs: [bigTargets()], workouts: [] } });
     await fresh.page.waitForTimeout(700);
     const f = await build(fresh.page, 45);
     console.log(`no history at all: ${f.sets} sets (clock-ruled)`);

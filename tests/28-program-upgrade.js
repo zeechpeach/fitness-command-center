@@ -59,10 +59,15 @@ function installedV1(startDate) {
   console.log('upgrade write: ' + JSON.stringify(state.upgraded));
   console.log('panel: ' + state.panel.slice(0, 120));
 
-  F('the installed copy upgrades in place to adaptive mode', state.upgraded.length === 1
-    && state.upgraded[0].id === 'prog-recomp-v1' && state.upgraded[0].planVersion === 4
-    && state.upgraded[0].mode === 'adaptive', JSON.stringify(state.upgraded));
-  F('the panel becomes a show-up counter', /Show up · \d\/6 this week/.test(state.panel), state.panel.slice(0, 80));
+  // The boot also installs the 30-day block (its own updateDoc); the upgrade
+  // write is the one carrying planVersion.
+  const upgradeWrites = state.upgraded.filter(w => w.planVersion !== undefined);
+  F('the installed copy upgrades in place to adaptive mode', upgradeWrites.length === 1
+    && upgradeWrites[0].id === 'prog-recomp-v1' && upgradeWrites[0].planVersion === 4
+    && upgradeWrites[0].mode === 'adaptive', JSON.stringify(state.upgraded));
+  state.upgraded = upgradeWrites;
+  F('the panel becomes the 30-day block countdown', /Fat-loss block · Day \d+ of \d+/.test(state.panel),
+    state.panel.slice(0, 80));
   F('named sessions are retired - only the Test Day remains',
     state.upgraded[0].workoutKeys.length === 1 && /Test Day/.test(state.upgraded[0].workoutKeys[0]),
     JSON.stringify(state.upgraded[0].workoutKeys));

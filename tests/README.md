@@ -62,6 +62,7 @@ Playwright will not find on its own, point at it with `PW_CHROMIUM=/path/to/chro
 | `35-fast-log.js` | A dictated sentence parses in code: amounts and units convert against each food's own serving, brand quirks match, everything logs as one meal with usage bumped, and unknown foods are flagged into the add-food flow |
 | `36-whats-left.js` | Remaining calories and protein divide across the chosen meals left, snap to a plate tier, and render example plates with the owner's fitting saved foods first; done and over states say so plainly |
 | `37-food-lookup.js` | Without a key the lookup explains itself and calls nothing; with one, branded results compute label numbers per serving in code, the source rides every result and every save, nothing saves before confirm, and manual entries are marked manual |
+| `38-block.js` | The 30-day block self-installs on the adaptive program and counts down to Jan 31; the corrective floor logs setless, keeps the streak and chain, and never raises the calorie target; block lifting caps at 12 maintenance sets with deficit effort; missed days are counted honestly; a finished block offers the next one |
 | `sweep-inline-handlers.js` | Every inline `onclick`/`oninput` in the app resolves to a function that actually exists |
 | `sweep-dead-code.js` | No unreferenced functions, handlers or variables; no `getElementById` pointing at an element that is not there |
 | `sweep-unused-css.js` | No CSS rules for classes nothing uses |
