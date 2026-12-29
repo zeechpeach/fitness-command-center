@@ -238,7 +238,7 @@ async function saveWorkoutToFirebase(workoutData) {
 // lets the programs and workouts queries run concurrently at startup.
 // Shown in Settings -> Data health and bumped with the ?v= cache-buster in
 // index.html, so "which code is this phone actually running" is answerable.
-const APP_VERSION = '97';
+const APP_VERSION = '99';
 
 let rawWorkouts = [];
 
@@ -482,6 +482,11 @@ function getDailyActivityCalories() {
         // like its credited hard-set count - price it by the actual rounds.
         if (workout.cindy && workout.cindy.rounds) {
             total += workout.cindy.rounds * CINDY_CALS_PER_ROUND;
+            return;
+        }
+        // The corrective floor: ten easy minutes, priced honestly.
+        if (workout.corrective) {
+            total += CORRECTIVE_CALS;
             return;
         }
         Object.values(workout.exercises || {}).forEach(exercise => {
@@ -1225,6 +1230,7 @@ function renderDataHealth() {
     const todayLine = todayDocs.length
         ? todayDocs.map(w => {
             if (w.cindy && w.cindy.rounds) return `Cindy - ${w.cindy.rounds} rounds`;
+            if (w.corrective) return 'Corrective circuit (the floor)';
             if (w.restDay || isRestSlot(w.day)) return 'Rest day';
             const sets = Object.values(w.exercises || {}).reduce((sum, ex) =>
                 sum + ((ex && ex.sets) || []).filter(isWorkingSet).length, 0);
@@ -3891,7 +3897,7 @@ function countSessionsInLastDays(days) {
     const today = getTodayDateString();
     const from = addDaysToDateString(today, -(days - 1));
     return allWorkouts.filter(w =>
-        w.date >= from && w.date <= today && !isNonTrainingLabel(w.day)
+        w.date >= from && w.date <= today && !isNonTrainingLabel(w.day) && !w.corrective
     ).length;
 }
 
@@ -3980,7 +3986,11 @@ function classifyMuscleGroup(exerciseName) {
 const LOCATIONS = {
     main: { label: 'Main gym', has: ['bodyweight', 'pullup', 'dipbars', 'dumbbell', 'barbell', 'cable', 'incline'] },
     full: { label: 'Full gym', has: ['bodyweight', 'pullup', 'dipbars', 'dumbbell', 'barbell', 'cable', 'incline', 'machine'] },
-    home: { label: 'Home',     has: ['bodyweight', 'pullup', 'dumbbell', 'cable', 'floor'] }
+    home: { label: 'Home',     has: ['bodyweight', 'pullup', 'dumbbell', 'cable', 'floor'] },
+    // Tournament weekends and travel: a hotel room and maybe a stationary
+    // bike. Bodyweight and floor work only - the bike logs through the
+    // Activity panel like always, and the floor circuit needs nothing at all.
+    road: { label: 'On the road', has: ['bodyweight', 'floor'] }
 };
 
 // Longest match wins, so 'cable back extension' is cable work even though
@@ -4336,10 +4346,21 @@ function formatSets(value) {
 
 function getWeeklyTargets() {
     const custom = activeProgram && activeProgram.weeklyTargets;
-    if (custom && typeof custom === 'object' && Object.keys(custom).length) {
-        return { ...DEFAULT_WEEKLY_TARGETS, ...custom };
+    const base = (custom && typeof custom === 'object' && Object.keys(custom).length)
+        ? { ...DEFAULT_WEEKLY_TARGETS, ...custom }
+        : { ...DEFAULT_WEEKLY_TARGETS };
+    // A deficit block runs maintenance volume: strength holds for a month on
+    // well under half the sets as long as they stay heavy. The growth-range
+    // targets would make every bar read "behind" and the generator prescribe
+    // work the deficit cannot pay for.
+    if (blockActive()) {
+        const scaled = {};
+        Object.keys(base).forEach(group => {
+            scaled[group] = Math.max(2, Math.round(base[group] * BLOCK_VOLUME_SCALE));
+        });
+        return scaled;
     }
-    return { ...DEFAULT_WEEKLY_TARGETS };
+    return base;
 }
 
 // The training week runs Sunday to Saturday and resets on Saturday night, which
@@ -4947,6 +4968,207 @@ window.removeRestDay = async function () {
     refreshAfterDataChange();
 };
 
+// ---------------------------------------------------------------------------
+// The 30-day block (started December 2026): consistency first, fat loss the
+// goal. The contract for the month is brutal in its simplicity - do SOMETHING
+// every single day - and the floor that makes "zero days" structurally hard is
+// a ~10-minute corrective circuit: rotator cuff, scap, glute med, ankles,
+// deep core. Small enough to do sick, tired or traveling; it doubles as the
+// injury-prevention work, so the consistency habit and the prehab habit are
+// the same habit.
+//
+// Training's job in a deficit is to keep strength, not build volume: the
+// block scales weekly set targets to a maintenance dose (~40%), caps any one
+// session at a 30-minute size, bans the catch-up volume day, and prescribes
+// heavy-ish 2-RIR effort. The diet does the fat loss.
+// ---------------------------------------------------------------------------
+
+const BLOCK_LENGTH_DAYS = 30;              // the default length of a follow-on block
+const BLOCK_ONE_END_DATE = '2027-01-31';   // block one runs to the end of January, as asked
+const BLOCK_LIFT_DAYS_PER_WEEK = 4;
+const BLOCK_VOLUME_SCALE = 0.4;      // maintenance: strength holds on ~1/3-1/2 volume if intensity stays
+const BLOCK_MAX_SESSION_SETS = 12;   // a 30-minute lift, not a workout to survive
+
+function getBlock() {
+    const b = activeProgram && activeProgram.block;
+    return (b && b.startDate) ? b : null;
+}
+
+function getBlockInfo(dateStr = getTodayDateString()) {
+    const b = getBlock();
+    if (!b) return null;
+    const day = daysBetween(b.startDate, dateStr) + 1;
+    if (day < 1) return null;
+    const total = b.endDate && b.endDate >= b.startDate
+        ? daysBetween(b.startDate, b.endDate) + 1
+        : (b.days || BLOCK_LENGTH_DAYS);
+    return { ...b, day, total, active: day <= total };
+}
+
+function blockActive(dateStr = getTodayDateString()) {
+    const info = getBlockInfo(dateStr);
+    return !!(info && info.active);
+}
+
+// Installed once, in place, on the adaptive program - same pattern as the
+// program upgrades. Day 1 is the day the app is first opened after this
+// ships, which is the day the owner said the chain starts.
+async function maybeStartFatLossBlock() {
+    if (!activeProgram || !activeProgram.id) return;
+    if (!activeProgram.plan || activeProgram.plan.mode !== 'adaptive') return;
+    if (activeProgram.block) return;
+    const today = getTodayDateString();
+    const block = {
+        mode: 'fatloss30',
+        startDate: today,
+        // Block one runs to the end of January; if that is somehow already
+        // past, it falls back to a standard 30 days from today.
+        endDate: today <= BLOCK_ONE_END_DATE ? BLOCK_ONE_END_DATE : addDaysToDateString(today, BLOCK_LENGTH_DAYS - 1),
+        liftDaysPerWeek: BLOCK_LIFT_DAYS_PER_WEEK,
+        focus: ['shoulders-scap', 'hips-glute-med', 'ankles-knees', 'low-back-core'],
+        createdAt: new Date().toISOString()
+    };
+    activeProgram.block = block;
+    try {
+        await updateDoc(doc(db, 'programs', activeProgram.id), { block });
+        console.log('30-day block started:', block.startDate);
+    } catch (e) {
+        console.error('Could not save the 30-day block:', e);
+    }
+}
+
+window.startNewBlock = async function () {
+    if (!activeProgram || !activeProgram.id) return;
+    const block = {
+        ...(activeProgram.block || {}),
+        mode: 'fatloss30',
+        startDate: getTodayDateString(),
+        endDate: addDaysToDateString(getTodayDateString(), BLOCK_LENGTH_DAYS - 1),
+        days: BLOCK_LENGTH_DAYS
+    };
+    activeProgram.block = block;
+    try {
+        await updateDoc(doc(db, 'programs', activeProgram.id), { block });
+        showToast('New 30-day block started. Day 1 is today.', 'success');
+    } catch (e) {
+        console.error('Could not restart the block:', e);
+        showToast('Could not save the new block. Check your connection.', 'error');
+    }
+    refreshAfterDataChange();
+};
+
+// ---- The daily floor: the corrective circuit ---------------------------------
+
+// All four priority areas, about 10 minutes, nothing needed beyond a band and
+// the home floor. Fixed on purpose: a floor you have to think about is a
+// floor you skip.
+const CORRECTIVE_CIRCUIT = [
+    { name: 'Band External Rotation', dose: '15/side' },     // rotator cuff
+    { name: 'Band Pull-Apart', dose: '20' },                  // rear delts / scap
+    { name: 'Wall Slide', dose: '10 slow' },                  // scap control
+    { name: 'Clamshell', dose: '15/side' },                   // glute med
+    { name: 'Lateral Band Walk', dose: '20 steps' },          // hips
+    { name: 'Tibialis Raise', dose: '20' },                   // ankles
+    { name: 'Single-Leg Calf Raise', dose: '12/side' },       // ankles / fencing calves
+    { name: 'Dead Bug', dose: '10/side' },                    // deep core
+    { name: 'Bird Dog', dose: '8/side' }                      // low back insurance
+];
+const CORRECTIVE_LABEL = 'Corrective Circuit';
+const CORRECTIVE_CALS = 40;   // ten easy minutes - honest, not flattering
+
+function correctiveWorkoutToday() {
+    const today = getTodayDateString();
+    return allWorkouts.find(w => w && w.date === today && w.corrective) || null;
+}
+
+// Saved as a real workout document with NO sets: it counts as showing up
+// (streak, chain, discipline) but adds nothing to muscle volume, recovery
+// debt, capacity, or the meal plan's training-day detection - ten minutes of
+// band work is not a training day and must not raise the calorie target.
+window.logCorrective = async function () {
+    const today = getTodayDateString();
+    if (correctiveWorkoutToday()) {
+        showToast('The floor is already in the book today.', 'info');
+        correctivePicked = false;
+        renderFencingPanel();
+        return;
+    }
+
+    const workoutData = {
+        date: today,
+        day: CORRECTIVE_LABEL,
+        corrective: true,
+        exercises: {},
+        programId: activeProgram ? activeProgram.id : null
+    };
+
+    try {
+        const localHistory = JSON.parse(localStorage.getItem('fitnessData') || '{}');
+        localHistory[CORRECTIVE_LABEL + '-' + today + '-' + Date.now()] = workoutData;
+        localStorage.setItem('fitnessData', JSON.stringify(localHistory));
+    } catch (e) { console.warn('Local backup failed:', e); }
+
+    correctivePicked = false;
+
+    const savePromise = saveWorkoutToFirebase(workoutData);
+    const timedOut = Symbol('timeout');
+    const outcome = await Promise.race([
+        savePromise.then(() => 'saved').catch(err => { console.error(err); return 'failed'; }),
+        new Promise(resolve => setTimeout(() => resolve(timedOut), 4000))
+    ]);
+
+    if (outcome === 'failed') {
+        showToast('Could not save. It is backed up on this device - try again in a moment.', 'error');
+        renderFencingPanel();
+        return;
+    }
+
+    const info = getBlockInfo();
+    const chainNote = info && info.active ? ` Day ${info.day} of ${info.total} holds.` : '';
+    if (outcome === timedOut) {
+        allWorkouts.unshift(workoutData);
+        showToast(`Floor done.${chainNote} Saved on this device - it will sync.`, 'info');
+        savePromise
+            .then(() => loadWorkoutsFromFirebase().then(() => { refreshStartupCache(); updateAnalytics(); }))
+            .catch(err => console.error('Background sync failed:', err));
+    } else {
+        showToast(`Floor done - the chain holds.${chainNote}`, 'success');
+        try {
+            await loadWorkoutsFromFirebase();
+            refreshStartupCache();
+        } catch (e) { console.error('Reload after save failed:', e); }
+    }
+
+    refreshAfterDataChange();
+};
+
+window.removeCorrective = async function () {
+    const today = getTodayDateString();
+    const entry = allWorkouts.find(w => w.date === today && w.corrective === true);
+    if (!entry) return;
+    if (!confirm('Remove today\'s corrective circuit from the record?')) return;
+
+    try {
+        const localHistory = JSON.parse(localStorage.getItem('fitnessData') || '{}');
+        Object.keys(localHistory).forEach(key => {
+            const d = localHistory[key];
+            if (d && d.corrective === true && d.date === today) delete localHistory[key];
+        });
+        localStorage.setItem('fitnessData', JSON.stringify(localHistory));
+    } catch (e) { }
+
+    try {
+        if (entry.id) await deleteDoc(doc(db, 'workouts', entry.id));
+        await loadWorkoutsFromFirebase();
+        refreshStartupCache();
+    } catch (e) {
+        console.error('Error removing corrective circuit:', e);
+        showToast('Could not remove that.', 'error');
+        return;
+    }
+    refreshAfterDataChange();
+};
+
 // ---- Panel -----------------------------------------------------------------
 
 // Hours offered as chips rather than typed. Every real answer is on this list,
@@ -4956,26 +5178,34 @@ const FENCING_HOUR_CHIPS = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12];
 // Rounds offered the same way. The realistic scoring range, single taps.
 const CINDY_ROUND_CHIPS = [4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 18, 20];
 
-let fencingKind = null;     // null until a kind is picked, then hours show
-let cindyPicked = false;    // the Cindy chip is picked, so rounds show
-let restPicked = false;     // the Rest chip is picked, so the confirm shows
+let fencingKind = null;         // null until a kind is picked, then hours show
+let cindyPicked = false;        // the Cindy chip is picked, so rounds show
+let restPicked = false;         // the Rest chip is picked, so the confirm shows
+let correctivePicked = false;   // the Floor chip is picked, so the circuit shows
 
 window.pickFencingKind = function (kind) {
     fencingKind = fencingKind === kind ? null : kind;
     cindyPicked = false;
     restPicked = false;
+    correctivePicked = false;
     renderFencingPanel();
 };
 
 window.pickCindy = function () {
     cindyPicked = !cindyPicked;
-    if (cindyPicked) { fencingKind = null; restPicked = false; }
+    if (cindyPicked) { fencingKind = null; restPicked = false; correctivePicked = false; }
     renderFencingPanel();
 };
 
 window.pickRest = function () {
     restPicked = !restPicked;
-    if (restPicked) { fencingKind = null; cindyPicked = false; }
+    if (restPicked) { fencingKind = null; cindyPicked = false; correctivePicked = false; }
+    renderFencingPanel();
+};
+
+window.pickCorrective = function () {
+    correctivePicked = !correctivePicked;
+    if (correctivePicked) { fencingKind = null; cindyPicked = false; restPicked = false; }
     renderFencingPanel();
 };
 
@@ -5013,6 +5243,12 @@ function renderFencingPanel() {
             cindyToday.cindy.rounds} rounds today</span></div>`;
     }
 
+    if (correctiveWorkoutToday()) {
+        html += `<div class="fencing-today"><span class="fencing-entry">Floor done: corrective circuit
+            <button type="button" class="fencing-remove" data-correctiveremove="1" aria-label="Remove">&times;</button>
+        </span></div>`;
+    }
+
     if (isDateRestDay(today)) {
         html += `<div class="fencing-today"><span class="fencing-entry">Rest day logged
             <button type="button" class="fencing-remove" data-restremove="1" aria-label="Remove">&times;</button>
@@ -5020,6 +5256,7 @@ function renderFencingPanel() {
     }
 
     html += '<div class="fencing-kinds">';
+    html += `<button type="button" class="fencing-kind${correctivePicked ? ' active' : ''}" data-corrective="1">The floor &middot; 10 min</button>`;
     Object.keys(FENCING_KINDS).forEach(kind => {
         const active = fencingKind === kind ? ' active' : '';
         html += `<button type="button" class="fencing-kind${active}" data-kind="${kind}">${
@@ -5028,6 +5265,13 @@ function renderFencingPanel() {
     html += `<button type="button" class="fencing-kind${cindyPicked ? ' active' : ''}" data-cindy="1">Cindy AMRAP</button>`;
     html += `<button type="button" class="fencing-kind${restPicked ? ' active' : ''}" data-rest="1">Rest day</button>`;
     html += '</div>';
+
+    if (correctivePicked) {
+        html += `<div class="cindy-scheme">The daily floor, ~10 minutes, anywhere: ${
+            CORRECTIVE_CIRCUIT.map(m => `${escapeHtml(m.name)} ${escapeHtml(m.dose)}`).join(' &middot; ')
+        }. Shoulders, scap, hips, ankles, deep core - this is the injury-prevention work, and it keeps the day's chain alive on its own.</div>
+                 <div class="fencing-hour-chips"><button type="button" class="fencing-hour" data-correctivelog="1">Done - log the floor</button></div>`;
+    }
 
     if (restPicked) {
         html += `<div class="cindy-scheme">A planned rest day goes on the record: the calendar shows it, the streak runs through it, and the discipline score leaves it out. The weekly show-up count stays as it is.</div>
@@ -5066,6 +5310,12 @@ function renderFencingPanel() {
     if (restLog) restLog.addEventListener('click', () => logRestDay());
     const restRemove = container.querySelector('[data-restremove]');
     if (restRemove) restRemove.addEventListener('click', () => removeRestDay());
+    const correctiveBtn = container.querySelector('[data-corrective]');
+    if (correctiveBtn) correctiveBtn.addEventListener('click', () => pickCorrective());
+    const correctiveLog = container.querySelector('[data-correctivelog]');
+    if (correctiveLog) correctiveLog.addEventListener('click', () => logCorrective());
+    const correctiveRemove = container.querySelector('[data-correctiveremove]');
+    if (correctiveRemove) correctiveRemove.addEventListener('click', () => removeCorrective());
     container.querySelectorAll('[data-hours]').forEach(btn => {
         btn.addEventListener('click', () => logFencing(fencingKind, Number(btn.getAttribute('data-hours'))));
     });
@@ -5285,6 +5535,71 @@ function getDuePlanSession() {
 function renderProgramPanel() {
     const container = document.getElementById('program-panel');
     if (!container) return;
+
+    // The 30-day block outranks everything: the contract is "do something
+    // every single day", counted down in public.
+    const blockInfo = getBlockInfo();
+    if (activeProgram && blockInfo) {
+        // Days moved so far, start through today. The corrective floor counts -
+        // that is its entire purpose.
+        let moved = 0;
+        const today = getTodayDateString();
+        for (let d = blockInfo.startDate; d <= today; d = addDaysToDateString(d, 1)) {
+            if (isActiveDay(d)) moved++;
+        }
+        const daysSoFar = Math.min(blockInfo.day, blockInfo.total);
+
+        if (!blockInfo.active) {
+            container.innerHTML = `
+                <div class="plan-head">
+                    <div>
+                        <div class="plan-title">Block complete &middot; moved ${moved} of ${blockInfo.total} days</div>
+                        <div class="plan-note">Thirty days are in the book. Weigh the month on the trend line, then decide the next block.</div>
+                    </div>
+                </div>
+                <div class="plan-foot"><button type="button" class="today-start" onclick="startNewBlock()">Start a new 30-day block</button></div>`;
+            return;
+        }
+
+        const floorDone = !!correctiveWorkoutToday();
+        const todayActive = isActiveDay(today);
+
+        // Lifts this week: sessions with real sets (4+), Cindy included.
+        const weekStart = getWeekStartDate(today);
+        const liftDates = new Set(allWorkouts
+            .filter(w => w.date >= weekStart && w.date <= today && !isNonTrainingLabel(w.day))
+            .filter(w => Object.values(w.exercises || {}).reduce((sum, ex) =>
+                sum + ((ex && ex.sets) || []).filter(isWorkingSet).length, 0) >= 4)
+            .map(w => w.date));
+        const liftTarget = blockInfo.liftDaysPerWeek || BLOCK_LIFT_DAYS_PER_WEEK;
+
+        const readiness = readinessFactor();
+        let status;
+        if (todayActive) {
+            status = floorDone
+                ? 'Today is banked, floor included. Anything more is a bonus.'
+                : 'Today is banked. The 10-minute floor still pays the joints - log it when you do it.';
+        } else if (floorDone) {
+            status = 'The floor is done - the chain holds whatever else happens today.';
+        } else if (readiness.note) {
+            status = readiness.note + ' The floor alone keeps the day.';
+        } else {
+            status = 'Nothing yet today. The 10-minute floor keeps the chain; a lift or a walk stacks on top.';
+        }
+
+        container.innerHTML = `
+            <div class="plan-head">
+                <div>
+                    <div class="plan-title">Fat-loss block &middot; Day ${blockInfo.day} of ${blockInfo.total}</div>
+                    <div class="plan-note">${escapeHtml(status)}</div>
+                </div>
+                <div class="plan-count">${moved}<span>of ${daysSoFar} moved</span></div>
+            </div>
+            <div class="plan-foot">Lifts this week: ${liftDates.size} of ${liftTarget} &middot; short and heavy-ish, the diet does the rest${
+                moved === daysSoFar ? ' &middot; chain unbroken' : ''}${
+                blockInfo.endDate ? ` &middot; runs to ${escapeHtml(formatDateString(blockInfo.endDate))}` : ''}</div>`;
+        return;
+    }
 
     // Adaptive mode: no named sessions, no week-of-8. The contract is "show
     // up N times a week"; the generator decides what each visit holds.
@@ -5675,9 +5990,14 @@ function generateSession(minutes, locationKey = 'full', opts = {}) {
     const effort = Math.min(fatigue.factor, readiness.factor);
     const timeBudget = Math.max(2, Math.round(setsForMinutes(liftMinutes) * effort));
     const capacity = recentCapacitySets();
-    const budget = capacity !== null
+    let budget = capacity !== null
         ? Math.max(CAPACITY_FLOOR, Math.min(timeBudget, capacity))
         : timeBudget;
+    // In a deficit block a lift is a 30-minute maintenance dose, whatever the
+    // clock offers: the diet is doing the fat loss, these sets only have to
+    // tell the muscle to stay.
+    const inBlock = blockActive();
+    if (inBlock) budget = Math.min(budget, BLOCK_MAX_SESSION_SETS);
     let fatigueNote = '';
     if (fatigue.factor <= readiness.factor && fatigue.factor < 1) {
         fatigueNote = `Trimmed for ${fatigue.note} - ${formatFencingHours(fatigue.load)} of fencing load behind you.`;
@@ -5692,7 +6012,9 @@ function generateSession(minutes, locationKey = 'full', opts = {}) {
     // Volume only counts if it is completed, and it is only completed if the
     // effort is priced right.
     let effortNote;
-    if ((capacity !== null && budget < timeBudget) || effort < 1) {
+    if (inBlock) {
+        effortNote = 'Deficit effort: heavy-ish and crisp, 2 reps in reserve on everything, nothing to failure. The diet does the fat loss - these sets just tell the muscle to stay.';
+    } else if ((capacity !== null && budget < timeBudget) || effort < 1) {
         effortNote = 'Effort: 2-3 reps in reserve on EVERY set. Nothing to failure while rebuilding - finishing all the sets IS the win today.';
     } else {
         effortNote = 'Effort: 2 reps in reserve; the last set of an exercise may go to 1. Failure is a tool, not a default.';
@@ -5754,7 +6076,7 @@ function generateSession(minutes, locationKey = 'full', opts = {}) {
     const vdCandidate = candidates[0];
     // "Essentially untouched": nothing credited all week, direct or secondary,
     // for a group whose target is big enough to justify ten sets at once.
-    if (liftMinutes >= VOLUME_DAY_MIN_MINUTES
+    if (!inBlock && liftMinutes >= VOLUME_DAY_MIN_MINUTES
         && getDaysLeftInWeek() <= VOLUME_DAY_MAX_DAYS_LEFT
         && vdCandidate && vdCandidate.done === 0 && vdCandidate.fencing === 0
         && vdCandidate.target >= VOLUME_DAY_DEBT_THRESHOLD
@@ -7967,12 +8289,18 @@ function getMealPlanDayType(dateStr) {
         if (override && MEAL_PLAN[override]) return override;
     } catch (e) { }
 
+    // The corrective floor keeps the chain, but ten minutes of band work is
+    // not a training day: it must never raise the calorie target.
     const trainedThatDay = allWorkouts.some(w =>
-        w.date === dateStr && !isNonTrainingLabel(w.day));
+        w.date === dateStr && !isNonTrainingLabel(w.day) && !w.corrective);
     const activeThatDay = fencingEntriesBetween(dateStr, dateStr).length > 0;
     if (trainedThatDay || activeThatDay) return 'training';
 
     if (dateStr === getTodayDateString()) {
+        // In a fat-loss block, today defaults to REST until real training is
+        // actually logged: the conservative calorie day is the right default
+        // in a deficit, and the chips still override it by hand.
+        if (blockActive(dateStr)) return 'rest';
         if (getPlanWeek() && getDuePlanSession()) return 'training';
         const plan = activeProgram && activeProgram.plan;
         if (plan && plan.mode === 'adaptive'
@@ -10341,6 +10669,9 @@ async function initializeFitnessApp() {
 
     // Built-in program content updates ship as in-place upgrades.
     await maybeUpgradeRecompProgram();
+    // The 30-day consistency block installs itself the same way; Day 1 is the
+    // first day the app opens after it ships.
+    await maybeStartFatLossBlock();
 
     // Today's generated session survives the refresh: rebuild its pill and, if
     // it was started, reopen the logger on it before anything renders.
@@ -11497,9 +11828,11 @@ async function completeWorkout() {
         const todayDocs = allWorkouts.filter(w =>
             w.date === selectedDate && !isNonTrainingLabel(w.day));
         if (todayDocs.length) {
-            const parts = todayDocs.map(w => w.cindy && w.cindy.rounds
-                ? `Cindy, ${w.cindy.rounds} rounds`
-                : w.day);
+            const parts = todayDocs.map(w => {
+                if (w.cindy && w.cindy.rounds) return `Cindy, ${w.cindy.rounds} rounds`;
+                if (w.corrective) return 'the corrective floor';
+                return w.day;
+            });
             showToast(`This form is empty, but nothing is missing: already saved for ${
                 selectedDate === today ? 'today' : selectedDate}: ${parts.join(' + ')}. The week counts it.`, 'info');
         } else {

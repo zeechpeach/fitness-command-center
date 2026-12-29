@@ -109,6 +109,35 @@ owed today (asking only where you are, which picks the gym version or its
 bodyweight twin), and the freeform generator stays one tap away as the
 explicit opt-out.
 
+### The 30-day block (January 2027)
+The month has one contract: do SOMETHING every single day, and lose fat. The
+block installs itself on the adaptive program (Day 1 = the first open after it
+shipped) and runs to January 31; the panel counts it down in public - "Day N
+of M", days moved, lifts this week against the 4-a-week dose, and whether the
+chain is unbroken.
+
+- **The daily floor**: a fixed ~10-minute corrective circuit (rotator cuff,
+  scap, glute med, hips, ankles, deep core) logged in two taps from the
+  Activity panel. It counts as showing up - streak, chain, discipline - but
+  adds nothing to muscle volume, recovery debt, capacity, or the calorie
+  target's training-day detection: ten minutes of band work must never raise
+  the day's calories. It doubles as the injury-prevention work, so the
+  consistency habit and the prehab habit are the same habit.
+- **Maintenance lifting**: during the block the weekly set targets scale to
+  ~40%, any one session caps at 12 sets however much time is offered, the
+  catch-up volume day is banned, and every card prescribes deficit effort -
+  heavy-ish, 2 reps in reserve, nothing to failure. Strength holds for a month
+  on well under half the volume as long as the sets stay heavy; the diet does
+  the fat loss.
+- **In a block, today defaults to a REST-day calorie target** until real
+  training is actually logged - the conservative day is the right default in
+  a deficit, and the chips still override by hand.
+- **On the road**: a fourth location for tournament weekends and travel -
+  bodyweight and floor work only, with the hotel bike logged through the
+  Activity panel like any cardio.
+- When the block ends, the panel closes it against the trend line and offers
+  the next 30 days in one tap.
+
 ### Activity (fencing and cardio)
 Fifteen hours a week of coaching and twelve-hour tournament days used to be
 invisible to this app, which made the week look like a week of sitting still and
