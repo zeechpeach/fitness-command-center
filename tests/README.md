@@ -63,6 +63,7 @@ Playwright will not find on its own, point at it with `PW_CHROMIUM=/path/to/chro
 | `36-whats-left.js` | Remaining calories and protein divide across the chosen meals left, snap to a plate tier, and render example plates with the owner's fitting saved foods first; done and over states say so plainly |
 | `37-food-lookup.js` | Without a key the lookup explains itself and calls nothing; with one, branded results compute label numbers per serving in code, the source rides every result and every save, nothing saves before confirm, and manual entries are marked manual |
 | `38-block.js` | The 30-day block self-installs on the adaptive program and counts down to Jan 31; the corrective floor logs setless, keeps the streak and chain, and never raises the calorie target; block lifting caps at 12 maintenance sets with deficit effort; missed days are counted honestly; a finished block offers the next one |
+| `39-declutter.js` | Ratings appear only after a session and write onto it in two taps; bodyweight reps calibrate to logged history and Test Day never leaks into generated sessions; block cardio logs by tool + minutes; the week panel lives on Analytics and the pills live in a self-opening drawer |
 | `sweep-inline-handlers.js` | Every inline `onclick`/`oninput` in the app resolves to a function that actually exists |
 | `sweep-dead-code.js` | No unreferenced functions, handlers or variables; no `getElementById` pointing at an element that is not there |
 | `sweep-unused-css.js` | No CSS rules for classes nothing uses |

@@ -27,7 +27,7 @@ const readPanel = (page) => page.evaluate(() => {
     exercises: [...el.querySelectorAll('.today-plan-list li')].map(li =>
       li.querySelector('.today-ex').innerText.trim()),
     hasStart: !!el.querySelector('[data-start]'),
-    cindyToggle: el.querySelector('[data-cindytoggle]')?.innerText || null
+    cindyToggle: el.querySelector('[data-cindytoggle]')?.textContent || null
   };
 });
 

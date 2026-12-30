@@ -137,6 +137,28 @@ chain is unbroken.
   Activity panel like any cardio.
 - When the block ends, the panel closes it against the trend line and offers
   the next 30 days in one tap.
+- **Cardio is a first-class daily choice** during the block: incline walk,
+  bike or jump rope picked on the today card, minutes in one tap, banked into
+  the chain and the calorie math.
+
+### The tab is about the workout
+- **Session ratings appear only when there is something to answer** - a
+  session logged today, not yet rated - and leave once answered. Two taps,
+  written onto the saved session, and tomorrow's readiness is built from
+  them. No always-on paperwork panel.
+- **Session pills and past-day editing live in one collapsed drawer**; it
+  opens itself whenever a session is in flight or a past date is being
+  edited, so nothing in progress ever hides.
+- **The weekly set distribution lives on the Analytics tab** - bookkeeping,
+  not the plan.
+- **The generated card shows the session and Start**; the reasoning
+  (capacity sizing, readiness trims, stall swaps) and the escape hatches
+  fold behind "Why this session".
+- **Bodyweight reps calibrate to the owner's history**: "3 x 10-15" cannot
+  know whether 15 push-ups is a max or a warm-up, so reps-tracked movements
+  prescribe an effort-based range (~70-85% of the best recent set, 2 in
+  reserve), falling back to "stop 2 shy of failure" with no history. Test
+  Day protocol never leaks into generated sessions.
 
 ### Activity (fencing and cardio)
 Fifteen hours a week of coaching and twelve-hour tournament days used to be

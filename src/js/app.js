@@ -238,7 +238,7 @@ async function saveWorkoutToFirebase(workoutData) {
 // lets the programs and workouts queries run concurrently at startup.
 // Shown in Settings -> Data health and bumped with the ?v= cache-buster in
 // index.html, so "which code is this phone actually running" is answerable.
-const APP_VERSION = '99';
+const APP_VERSION = '100';
 
 let rawWorkouts = [];
 
@@ -4514,8 +4514,13 @@ const FENCING_KINDS = {
     Training:   { weight: 1.0,  label: 'Training / lesson', calsPerHour: 350 },
     Tournament: { weight: 1.2,  label: 'Tournament',   calsPerHour: 420 },
     Walk:       { weight: 0.15, label: 'Incline walk', calsPerHour: 330 },
-    Bike:       { weight: 0.15, label: 'Bike',         calsPerHour: 400 }
+    Bike:       { weight: 0.15, label: 'Bike',         calsPerHour: 400 },
+    JumpRope:   { weight: 0.2,  label: 'Jump rope',    calsPerHour: 650 }
 };
+
+// The cardio menu for the fat-loss block: picked per day, logged in minutes.
+const CARDIO_KINDS = ['Walk', 'Bike', 'JumpRope'];
+const CARDIO_MINUTE_CHIPS = [10, 15, 20, 30, 45];
 
 // ---------------------------------------------------------------------------
 // Cindy: a 20-minute AMRAP of 5 pull-ups, 10 push-ups, 15 bodyweight squats.
@@ -5863,9 +5868,14 @@ function getExercisePool() {
     const pool = {};
     const workouts = (activeProgram && activeProgram.workouts) || {};
 
-    Object.values(workouts).forEach(list => {
+    Object.entries(workouts).forEach(([key, list]) => {
+        // Test Day material is a measurement protocol, not a training menu.
+        // Without this it leaked "Max Pull-Up Test - 3 x max" into generated
+        // sessions, directly under an effort line that bans failure.
+        if (/test day/i.test(key)) return;
         (Array.isArray(list) ? list : []).forEach(exercise => {
             if (!exercise || !exercise.name) return;
+            if (/\btest\b/i.test(exercise.name)) return;
             const type = exercise.trackingType || guessTrackingType(exercise.name);
             if (type === 'checkoff') return;          // mobility is not a hard set
             const group = classifyMuscleGroup(exercise.name);
@@ -6172,12 +6182,17 @@ function generateSession(minutes, locationKey = 'full', opts = {}) {
                 ? entry.sets - share * (picks.length - 1)
                 : share;
             if (sets <= 0) return;
+            const trackingType = exercise.trackingType || guessTrackingType(exercise.name);
             exercises.push({
                 name: exercise.name,
                 group: entry.group,
                 sets,
-                reps: exercise.reps || '',
-                trackingType: exercise.trackingType || guessTrackingType(exercise.name),
+                // Bodyweight movements get effort-calibrated reps from the
+                // owner's own history, not a beginner's printed range.
+                reps: trackingType === 'reps'
+                    ? repsPrescriptionFor(exercise.name, exercise.reps)
+                    : (exercise.reps || ''),
+                trackingType,
                 notes: exercise.notes || ''
             });
         });
@@ -6522,6 +6537,47 @@ function getStalledExerciseNames() {
     return stalled;
 }
 
+// ---------------------------------------------------------------------------
+// Bodyweight calibration. "3 x 10-15" is a range written for a beginner: it
+// cannot know whether 15 push-ups is someone's max or their warm-up. Loaded
+// lifts self-calibrate because you pick the weight; bodyweight work has to
+// calibrate off the reps the owner has actually logged. The prescription is
+// effort-based - stop 2 shy of failure - with a working range estimated from
+// the best recent set (roughly 70-85% of it).
+// ---------------------------------------------------------------------------
+
+const REPS_CALIBRATION_WINDOW_DAYS = 180;
+
+function bestRecentSetReps(exerciseName) {
+    const from = addDaysToDateString(getTodayDateString(), -REPS_CALIBRATION_WINDOW_DAYS);
+    const target = normalizeLabel(exerciseName);
+    let best = 0;
+    allWorkouts.forEach(w => {
+        if (!w || !w.date || w.date < from) return;
+        Object.values(w.exercises || {}).forEach(ex => {
+            if (!ex || !ex.exercise) return;
+            if (normalizeLabel(ex.substitution || ex.exercise) !== target) return;
+            (ex.sets || []).forEach(set => {
+                const weight = parseFloat(set && set.weight);
+                if (Number.isFinite(weight) && weight > 0) return;   // weighted variant, not bodyweight
+                const reps = parseInt(set && set.reps, 10);
+                if (Number.isFinite(reps) && reps > best) best = reps;
+            });
+        });
+    });
+    return best;
+}
+
+function repsPrescriptionFor(exerciseName, fallbackReps) {
+    const best = bestRecentSetReps(exerciseName);
+    if (best >= 6) {
+        const low = Math.max(3, Math.round(best * 0.7));
+        const high = Math.max(low + 2, Math.round(best * 0.85));
+        return `~${low}-${high} (2 in reserve)`;
+    }
+    return fallbackReps ? `${fallbackReps}, stop 2 shy of failure` : 'stop 2 shy of failure';
+}
+
 // Big multi-joint lifts come first in a session, isolation after them, core
 // and holds last. The generator once ordered purely by urgency, which put
 // Cable Lateral Raise before Seated Dumbbell Shoulder Press - the press then
@@ -6580,6 +6636,21 @@ function suggestedSessionName(session) {
     }
     return `${head}${more} - ${session.minutes} min`;
 }
+
+let cardioPick = null;   // which cardio tool is picked, until the minutes land
+
+window.pickCardio = function (kind) {
+    cardioPick = cardioPick === kind ? null : (CARDIO_KINDS.includes(kind) ? kind : null);
+    renderTodayPanel();
+};
+
+window.logCardio = function (minutes) {
+    if (!cardioPick || !(minutes > 0)) return;
+    const kind = cardioPick;
+    cardioPick = null;
+    // Stored as fencing-entry hours like all activity, rounded to 2 decimals.
+    logFencing(kind, Math.round((minutes / 60) * 100) / 100);
+};
 
 function renderTodayPanel() {
     const container = document.getElementById('today-panel');
@@ -6644,21 +6715,28 @@ function renderTodayPanel() {
             html += `<li><span class="today-ex">${tag}${escapeHtml(e.name)}</span>
                          <span class="today-ex-meta">${e.sets}${reps}</span></li>`;
         });
+        // The card shows the session and Start; the reasoning and the escape
+        // hatches live behind one fold.
+        const moreBits = [];
+        if (generatedToday.fatigueNote) {
+            moreBits.push(`<div class="today-fatigue">${escapeHtml(generatedToday.fatigueNote)}</div>`);
+        }
+        (generatedToday.coachNotes || []).forEach(n =>
+            moreBits.push(`<div class="today-status">${escapeHtml(n)}</div>`));
+        if (!generatedToday.started && !completed && generatedToday.location === 'home') {
+            moreBits.push(`<button type="button" class="today-back" data-cindytoggle="1">${generatedToday.cindy
+                ? 'Take the Cindy block back out'
+                : 'Open with Cindy (20-min AMRAP) instead'}</button>`);
+        }
+        moreBits.push('<button type="button" class="today-back" data-dismiss="1">Scrap it and suggest something else</button>');
         html += `</ul>
-                    ${generatedToday.fatigueNote
-                        ? `<div class="today-fatigue">${escapeHtml(generatedToday.fatigueNote)}</div>`
-                        : ''}
-                    ${(generatedToday.coachNotes || []).map(n =>
-                        `<div class="today-status">${escapeHtml(n)}</div>`).join('')}
                     ${!generatedToday.started && !completed && generatedToday.exercises.length
                         ? '<button type="button" class="today-start" data-start="1">Start this</button>'
                         : ''}
-                    ${!generatedToday.started && !completed && generatedToday.location === 'home'
-                        ? `<button type="button" class="today-back" data-cindytoggle="1">${generatedToday.cindy
-                            ? 'Take the Cindy block back out'
-                            : 'Open with Cindy (20-min AMRAP) instead'}</button>`
-                        : ''}
-                    <button type="button" class="today-back" data-dismiss="1">Scrap it and suggest something else</button>
+                    <details class="today-more">
+                        <summary class="today-more-summary">Why this session &middot; options</summary>
+                        ${moreBits.join('')}
+                    </details>
                  </div>`;
     } else if (suggestedMinutes === null && !planFreeform && getDuePlanSession()) {
         // A plan is active and a session is owed: the suggestion IS the plan.
@@ -6763,8 +6841,40 @@ function renderTodayPanel() {
                  <button type="button" class="today-back" data-dismiss="1">Pick a different length</button>`;
     }
 
+    // In a fat-loss block, cardio is a first-class daily choice: pick the
+    // tool, tap the minutes, banked. Fencing nights still log in the
+    // Activity panel; this row is for the deliberate burn.
+    if (blockActive()) {
+        const todayStr = getTodayDateString();
+        const cardioDone = fencingEntriesBetween(todayStr, todayStr)
+            .filter(e => CARDIO_KINDS.includes(e.kind));
+        html += `<div class="cardio-row"><span class="cardio-label">Cardio today:</span>`;
+        cardioDone.forEach(e => {
+            html += `<span class="fencing-entry">&#10003; ${Math.round((Number(e.hours) || 0) * 60)} min ${
+                escapeHtml((FENCING_KINDS[e.kind] || {}).label || e.kind).toLowerCase()}</span>`;
+        });
+        CARDIO_KINDS.forEach(kind => {
+            html += `<button type="button" class="today-chip cardio-chip${cardioPick === kind ? ' active' : ''}"
+                             data-cardiokind="${kind}">${escapeHtml(FENCING_KINDS[kind].label)}</button>`;
+        });
+        html += `</div>`;
+        if (cardioPick) {
+            html += `<div class="cardio-row cardio-minutes">`;
+            CARDIO_MINUTE_CHIPS.forEach(m => {
+                html += `<button type="button" class="today-chip" data-cardiomin="${m}">${m} min</button>`;
+            });
+            html += `</div>`;
+        }
+    }
+
     container.innerHTML = html;
 
+    container.querySelectorAll('[data-cardiokind]').forEach(btn => {
+        btn.addEventListener('click', () => pickCardio(btn.getAttribute('data-cardiokind')));
+    });
+    container.querySelectorAll('[data-cardiomin]').forEach(btn => {
+        btn.addEventListener('click', () => logCardio(Number(btn.getAttribute('data-cardiomin'))));
+    });
     container.querySelectorAll('[data-minutes]').forEach(btn => {
         btn.addEventListener('click', () => suggestSessionFor(Number(btn.getAttribute('data-minutes'))));
     });
@@ -7233,7 +7343,7 @@ function renderCalendar() {
         } else if (fenced.length) {
             classes.push('fenced');
             const hours = fenced.reduce((sum, e) => sum + (Number(e.hours) || 0), 0);
-            const allCardio = fenced.every(e => e.kind === 'Walk' || e.kind === 'Bike');
+            const allCardio = fenced.every(e => CARDIO_KINDS.includes(e.kind));
             displayLabel = `${allCardio ? 'Cardio' : 'Fencing'} ${formatFencingHours(hours)}`;
             labelClass = 'Fencing';
         } else if (isDateRestDay(dateStr)) {
@@ -10850,7 +10960,6 @@ function setupEventListeners() {
     });
 
     // Intensity inputs
-    setupIntensityInputs();
 
     setWorkoutDate(); // Initialize the button text
 
@@ -10915,30 +11024,6 @@ function setupEventListeners() {
     }
 }
 
-function setupIntensityInputs() {
-    ['energy', 'motivation', 'fatigue', 'satisfaction'].forEach(type => {
-        const scale = document.getElementById(`${type}-scale`);
-        if (scale) {
-            scale.addEventListener('click', (e) => {
-                if (e.target.classList.contains('intensity-btn')) {
-                    // Remove active class from siblings
-                    scale.querySelectorAll('.intensity-btn').forEach(btn => btn.classList.remove('active'));
-
-                    // Add active class to clicked button
-                    e.target.classList.add('active');
-
-                    // Update workout intensity
-                    const value = parseInt(e.target.dataset.value);
-                    if (['energy', 'motivation'].includes(type)) {
-                        workoutIntensity.preWorkout[type] = value;
-                    } else {
-                        workoutIntensity.postWorkout[type] = value;
-                    }
-                }
-            });
-        }
-    });
-}
 
 function showTab(tabName) {
     // Hide all tab contents
@@ -11012,6 +11097,7 @@ function showTab(tabName) {
 // ---------------------------------------------------------------------------
 function refreshAfterDataChange() {
     renderWorkoutDaySelector();   // program panel, week bars, today card, activity panel, pills
+    renderRateCard();             // "how was it?" appears once a session is logged, until rated
     updateNutritionCalories();    // the target card and the what's-left card
     renderNutritionPlanPanel();   // the day type can flip when a session or activity lands
     updateAnalytics();            // streak, weekly sets, maxes, focus areas
@@ -11019,8 +11105,79 @@ function refreshAfterDataChange() {
     renderDataHealth();           // "is it saved" stays answerable live
 }
 
+// ---------------------------------------------------------------------------
+// Post-session ratings. The old always-visible panel sat on the page like
+// paperwork; now the question appears only when there is something to answer
+// - a session logged today and not yet rated - and leaves once answered.
+// Two taps, and tomorrow's readiness trim is built from them.
+// ---------------------------------------------------------------------------
+
+let ratePending = { fatigue: null, satisfaction: null };
+
+function todaysRatableWorkout() {
+    const today = getTodayDateString();
+    return allWorkouts.find(w => w && w.date === today
+        && !isNonTrainingLabel(w.day) && !w.corrective
+        && !(w.intensity && w.intensity.fatigue && w.intensity.satisfaction)) || null;
+}
+
+function renderRateCard() {
+    const el = document.getElementById('rate-card');
+    if (!el) return;
+    const w = todaysRatableWorkout();
+    if (!w) {
+        el.style.display = 'none';
+        el.innerHTML = '';
+        return;
+    }
+    el.style.display = 'block';
+    const row = (field, label, left, right) => `
+        <div class="intensity-row">
+            <span class="intensity-label">${label}:</span>
+            <div class="intensity-scale">${[1, 2, 3, 4, 5].map(v =>
+                `<button type="button" class="intensity-btn${ratePending[field] === v ? ' active' : ''}"
+                         onclick="rateToday('${field}', ${v})">${v}</button>`).join('')}
+            </div>
+            <span class="rate-hint">${left} &rarr; ${right}</span>
+        </div>`;
+    el.innerHTML = `
+        <div class="rate-title">How was ${escapeHtml(w.day)}? Two taps - tomorrow is built from this.</div>
+        ${row('fatigue', 'Fatigue', 'Exhausted', 'Energized')}
+        ${row('satisfaction', 'Quality', 'Poor', 'Crushed it')}`;
+}
+
+window.rateToday = async function (field, value) {
+    ratePending[field] = value;
+    if (!(ratePending.fatigue && ratePending.satisfaction)) {
+        renderRateCard();
+        return;
+    }
+    const w = todaysRatableWorkout();
+    const rating = { fatigue: ratePending.fatigue, satisfaction: ratePending.satisfaction };
+    ratePending = { fatigue: null, satisfaction: null };
+    if (!w) { renderRateCard(); return; }
+    w.intensity = { ...(w.intensity || {}), ...rating };
+    try {
+        if (w.id) await updateDoc(doc(db, 'workouts', w.id), { intensity: w.intensity });
+        showToast('Rated. Tomorrow adapts to it.', 'success');
+    } catch (e) {
+        console.error('Could not save the rating:', e);
+        showToast('Could not save the rating. Check your connection.', 'error');
+    }
+    renderRateCard();
+};
+
 // Render dynamic workout day selector based on active program schedule
 function renderWorkoutDaySelector() {
+    // The pills live in a collapsed drawer now - today is the default. The
+    // drawer opens itself whenever a session is in flight or a past date is
+    // being edited, so nothing in progress ever hides.
+    const drawer = document.getElementById('logtools');
+    if (drawer) {
+        const dateInput = document.getElementById('workout-date-input');
+        const editingPast = !!(dateInput && dateInput.value && dateInput.value !== getTodayDateString());
+        if ((generatedToday && generatedToday.started) || editingPast) drawer.open = true;
+    }
     // The week panel sits directly above the pills and is driven by the same
     // data, so refreshing it here keeps the two in step on every path that
     // rebuilds the selector: boot, a completed session, a deleted one, a
@@ -11050,6 +11207,10 @@ function renderWorkoutDaySelector() {
                          >${escapeHtml(type)}</button>`;
     });
     container.innerHTML = html;
+
+    // A session in flight must never hide: if any pill is active, the drawer
+    // opens itself.
+    if (drawer && container.querySelector('.day-btn.active')) drawer.open = true;
 
     container.querySelectorAll('[data-substitute]').forEach(btn => {
         btn.addEventListener('click', () =>
