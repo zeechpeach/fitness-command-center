@@ -238,7 +238,7 @@ async function saveWorkoutToFirebase(workoutData) {
 // lets the programs and workouts queries run concurrently at startup.
 // Shown in Settings -> Data health and bumped with the ?v= cache-buster in
 // index.html, so "which code is this phone actually running" is answerable.
-const APP_VERSION = '100';
+const APP_VERSION = '101';
 
 let rawWorkouts = [];
 
@@ -6190,7 +6190,7 @@ function generateSession(minutes, locationKey = 'full', opts = {}) {
                 // Bodyweight movements get effort-calibrated reps from the
                 // owner's own history, not a beginner's printed range.
                 reps: trackingType === 'reps'
-                    ? repsPrescriptionFor(exercise.name, exercise.reps)
+                    ? repsPrescriptionFor(exercise.name)
                     : (exercise.reps || ''),
                 trackingType,
                 notes: exercise.notes || ''
@@ -6554,6 +6554,10 @@ function bestRecentSetReps(exerciseName) {
     let best = 0;
     allWorkouts.forEach(w => {
         if (!w || !w.date || w.date < from) return;
+        // Cindy logs fixed scheme reps (5/10/15 a round) that say nothing
+        // about a max - calibrating off them once told a 28-rep push-upper
+        // to do sets of 7. Only honest free sets count here.
+        if (w.cindy || w.corrective) return;
         Object.values(w.exercises || {}).forEach(ex => {
             if (!ex || !ex.exercise) return;
             if (normalizeLabel(ex.substitution || ex.exercise) !== target) return;
@@ -6568,14 +6572,14 @@ function bestRecentSetReps(exerciseName) {
     return best;
 }
 
-function repsPrescriptionFor(exerciseName, fallbackReps) {
+// A floor, never a ceiling: "22+ (2 in reserve)" can only ever read as a
+// minimum, so a submaximal history can never insult the athlete - and with
+// no trustworthy history at all, the effort rule stands alone, because a
+// printed beginner range is worse than no number.
+function repsPrescriptionFor(exerciseName) {
     const best = bestRecentSetReps(exerciseName);
-    if (best >= 6) {
-        const low = Math.max(3, Math.round(best * 0.7));
-        const high = Math.max(low + 2, Math.round(best * 0.85));
-        return `~${low}-${high} (2 in reserve)`;
-    }
-    return fallbackReps ? `${fallbackReps}, stop 2 shy of failure` : 'stop 2 shy of failure';
+    if (best >= 8) return `${Math.round(best * 0.8)}+ reps (2 in reserve)`;
+    return 'stop 2 shy of failure';
 }
 
 // Big multi-joint lifts come first in a session, isolation after them, core

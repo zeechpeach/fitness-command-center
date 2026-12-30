@@ -95,14 +95,43 @@ function session(id, dayOffset, day, entries) {
     console.log('on the road: ' + JSON.stringify(s.exercises));
     F('nothing from the Test Day protocol is ever prescribed',
       !s.exercises.some(e => /test/i.test(e)), JSON.stringify(s.exercises));
-    const pushups = s.exercises.find(e => /^Push-Up/.test(e.replace(/^[A-Z]\d\s*/, '')));
-    F('push-up reps calibrate to HIS 28, not a printed 10-15 (~20-24, 2 in reserve)',
-      !!pushups && /~20-24 \(2 in reserve\)/.test(pushups), String(pushups));
-    F('a bodyweight move with no history says the effort rule instead of a number',
-      s.exercises.filter(e => /stop 2 shy of failure/.test(e)).length >= 1
-        || s.exercises.every(e => /~\d+-\d+|×|x/.test(e)),
+    const pushups = s.exercises.find(e => /^Push-Up /.test(e));
+    F('push-up reps calibrate to HIS 28 as a FLOOR, never a ceiling (22+)',
+      !!pushups && /22\+ reps \(2 in reserve\)/.test(pushups), String(pushups));
+    F('a bodyweight move with no history gets the effort rule alone - no beginner range',
+      s.exercises.some(e => !/^Push-Up /.test(e) && / stop 2 shy of failure$/.test(e))
+        && !s.exercises.some(e => /\d+-\d+,? stop/.test(e)),
       JSON.stringify(s.exercises));
 
+    F('no page errors', errors.length === 0, JSON.stringify(errors.map(e => e.message)));
+    await browser.close();
+  }
+
+  // ---------- 2b. Cindy's fixed scheme never defines a max ----------
+  {
+    const cindyDoc = {
+      id: 'cy', date: dayStr(-3), day: 'Cindy (20-min AMRAP)', programId: 'prog-real',
+      cindy: { rounds: 12, minutes: 20 }, timestamp: dayStr(-3) + 'T10:00:00.000Z',
+      exercises: {
+        0: { exercise: 'Push-Up', trackingType: 'reps',
+             sets: [{ reps: '10' }, { reps: '10' }, { reps: '10' }, { reps: '10' }] }
+      }
+    };
+    const { browser, page, errors } = await boot({
+      seed: { programs: [adaptive()], workouts: [cindyDoc] }
+    });
+    await page.waitForTimeout(900);
+    const s = await page.evaluate(() => {
+      window.suggestSessionFor(45);
+      window.suggestPlaceFor('road');
+      return [...document.querySelectorAll('#today-panel .today-plan-list li')].map(li =>
+        li.textContent.replace(/\s+/g, ' ').trim());
+    });
+    console.log('with only Cindy history: ' + JSON.stringify(s));
+    F("Cindy's sets of 10 do not become a 7-9 prescription - the effort rule stands",
+      !s.some(e => /\d\+ reps/.test(e) && /Push-Up/.test(e))
+        && s.filter(e => /stop 2 shy of failure/.test(e)).length >= 1,
+      JSON.stringify(s));
     F('no page errors', errors.length === 0, JSON.stringify(errors.map(e => e.message)));
     await browser.close();
   }

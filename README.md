@@ -154,11 +154,14 @@ chain is unbroken.
 - **The generated card shows the session and Start**; the reasoning
   (capacity sizing, readiness trims, stall swaps) and the escape hatches
   fold behind "Why this session".
-- **Bodyweight reps calibrate to the owner's history**: "3 x 10-15" cannot
-  know whether 15 push-ups is a max or a warm-up, so reps-tracked movements
-  prescribe an effort-based range (~70-85% of the best recent set, 2 in
-  reserve), falling back to "stop 2 shy of failure" with no history. Test
-  Day protocol never leaks into generated sessions.
+- **Bodyweight reps calibrate to the owner's history, as a floor**: "3 x
+  10-15" cannot know whether 15 push-ups is a max or a warm-up, so
+  reps-tracked movements prescribe "N+ reps (2 in reserve)" - 80% of the
+  best honest recent set, open-ended upward so a submaximal history can
+  never insult the athlete. Cindy's fixed scheme reps are excluded from
+  calibration, and with no trustworthy history the effort rule stands
+  alone: "stop 2 shy of failure", no printed beginner range. Test Day
+  protocol never leaks into generated sessions.
 
 ### Activity (fencing and cardio)
 Fifteen hours a week of coaching and twelve-hour tournament days used to be
