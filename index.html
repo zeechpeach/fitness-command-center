@@ -18,7 +18,7 @@
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js" crossorigin>
     <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js" crossorigin>
 
-    <link rel="stylesheet" href="src/css/styles.css?v=99">
+    <link rel="stylesheet" href="src/css/styles.css?v=100">
 
     <!-- Inter is third in the font stack, behind the system font every Apple
          device already uses, so it must never block the first paint. -->
@@ -82,13 +82,6 @@
                  assigned in advance, so there is nothing to fall behind on. -->
             <div class="today-panel" id="today-panel"></div>
 
-            <!-- Only unscheduled sessions (Tournament Circuit, a generated
-                 session) appear here. The scheduled day pills are gone: the
-                 suggestion above is the way in, and a row of named days was a
-                 daily assignment wearing a different hat. -->
-            <div class="workout-day-selector" id="workout-day-selector">
-                <!-- Dynamic buttons rendered by renderWorkoutDaySelector() -->
-            </div>
 
             <!-- MORNING FOUNDATION PRIMER -->
             <details class="routine-panel routine-morning">
@@ -130,81 +123,35 @@
                 </div>
             </details>
 
-            <div class="workout-controls"
-                style="display: flex; gap: 1rem; margin-bottom: 1.5rem; align-items: center; flex-wrap: wrap;">
-                <button class="btn" id="log-past-workout-btn"
-                    style="background: rgba(168, 181, 160, 0.15); color: var(--color-accent-primary); border: 1px solid var(--color-accent-secondary);">Log
-                    Past Workout</button>
-                <div style="display: flex; align-items: center; gap: 0.5rem;">
-                    <label style="color: var(--color-text-secondary); font-size: 0.9375rem;">Date:</label>
-                    <input type="date" id="workout-date-input"
-                        style="padding: 0.5rem; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text-primary);">
+            <!-- Session pills and past-day editing live in one drawer: today
+                 is the default, and the drawer opens itself when a session is
+                 in flight or a past date is being edited. -->
+            <details class="week-details" id="logtools">
+                <summary class="week-details-summary">Sessions &amp; past days</summary>
+                <div class="workout-day-selector" id="workout-day-selector">
+                    <!-- Dynamic buttons rendered by renderWorkoutDaySelector() -->
                 </div>
-            </div>
+                <div class="workout-controls"
+                    style="display: flex; gap: 1rem; margin-bottom: 1.5rem; align-items: center; flex-wrap: wrap;">
+                    <button class="btn" id="log-past-workout-btn"
+                        style="background: rgba(168, 181, 160, 0.15); color: var(--color-accent-primary); border: 1px solid var(--color-accent-secondary);">Log
+                        Past Workout</button>
+                    <div style="display: flex; align-items: center; gap: 0.5rem;">
+                        <label style="color: var(--color-text-secondary); font-size: 0.9375rem;">Date:</label>
+                        <input type="date" id="workout-date-input"
+                            style="padding: 0.5rem; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text-primary);">
+                    </div>
+                </div>
+            </details>
 
             <div id="exercises-container">
                 <!-- Exercises will be populated here -->
             </div>
 
-            <!-- Optional one-tap ratings, out of the way: the workout tab
-                 is about the workout. -->
-            <details class="ratings-panel">
-                <summary class="ratings-summary">Session ratings <span class="ratings-optional">optional</span></summary>
-                <div class="ratings-body">
-            <div class="intensity-inputs">
-                <h4 style="color: var(--color-accent-primary); margin-bottom: 1rem;">How are you feeling?</h4>
-                <div class="intensity-row">
-                    <span class="intensity-label">Energy:</span>
-                    <div class="intensity-scale" id="energy-scale">
-                        <button class="intensity-btn" data-value="1">1</button>
-                        <button class="intensity-btn" data-value="2">2</button>
-                        <button class="intensity-btn" data-value="3">3</button>
-                        <button class="intensity-btn" data-value="4">4</button>
-                        <button class="intensity-btn" data-value="5">5</button>
-                    </div>
-                    <span style="color: var(--color-text-secondary); font-size: 0.8rem;">Dragging → Energetic</span>
-                </div>
-                <div class="intensity-row">
-                    <span class="intensity-label">Motivation:</span>
-                    <div class="intensity-scale" id="motivation-scale">
-                        <button class="intensity-btn" data-value="1">1</button>
-                        <button class="intensity-btn" data-value="2">2</button>
-                        <button class="intensity-btn" data-value="3">3</button>
-                        <button class="intensity-btn" data-value="4">4</button>
-                        <button class="intensity-btn" data-value="5">5</button>
-                    </div>
-                    <span style="color: var(--color-text-secondary); font-size: 0.8rem;">Forced → Eager</span>
-                </div>
-            </div>
+            <!-- Ratings appear only once a session is logged today, and
+                 disappear once rated: two taps that build tomorrow. -->
+            <div id="rate-card" class="rate-card" style="display: none;"></div>
 
-            <div class="intensity-inputs">
-                <h4 style="color: var(--color-success); margin-bottom: 1rem;">How did the workout go?</h4>
-                <div class="intensity-row">
-                    <span class="intensity-label">Fatigue:</span>
-                    <div class="intensity-scale" id="fatigue-scale">
-                        <button class="intensity-btn" data-value="1">1</button>
-                        <button class="intensity-btn" data-value="2">2</button>
-                        <button class="intensity-btn" data-value="3">3</button>
-                        <button class="intensity-btn" data-value="4">4</button>
-                        <button class="intensity-btn" data-value="5">5</button>
-                    </div>
-                    <span style="color: var(--color-text-secondary); font-size: 0.8rem;">Exhausted → Energized</span>
-                </div>
-                <div class="intensity-row">
-                    <span class="intensity-label">Satisfaction:</span>
-                    <div class="intensity-scale" id="satisfaction-scale">
-                        <button class="intensity-btn" data-value="1">1</button>
-                        <button class="intensity-btn" data-value="2">2</button>
-                        <button class="intensity-btn" data-value="3">3</button>
-                        <button class="intensity-btn" data-value="4">4</button>
-                        <button class="intensity-btn" data-value="5">5</button>
-                    </div>
-                    <span style="color: var(--color-text-secondary); font-size: 0.8rem;">Poor → Crushed it</span>
-                </div>
-            </div>
-
-                </div>
-            </details>
 
             <p id="session-save-note"
                 style="text-align:center; color: var(--color-text-secondary); font-size: 0.875rem; margin: 0 0 0.5rem;">
@@ -216,12 +163,6 @@
                  target and recovery without being in the way of the workout. -->
             <div class="fencing-panel" id="fencing-panel" style="margin-top: 1.25rem;"></div>
 
-            <!-- The set-distribution detail, deliberately last: it is the
-                 bookkeeping behind the plan, not the plan. -->
-            <details class="week-details" open>
-                <summary class="week-details-summary">Weekly set distribution</summary>
-                <div class="weekly-volume-panel" id="weekly-volume-panel"></div>
-            </details>
 
             <!-- PRE-BED ROUTINE -->
             <details class="routine-panel routine-evening">
@@ -610,6 +551,10 @@
 
         <!-- ANALYTICS TAB -->
         <div id="analytics-content" class="tab-content">
+            <div class="analytics-card" style="margin-bottom: 1rem;">
+                <h3 class="analytics-title">Weekly set distribution</h3>
+                <div class="weekly-volume-panel" id="weekly-volume-panel"></div>
+            </div>
             <div class="intelligence-panel">
                 <div class="intelligence-header">
                     <div class="ai-icon">AI</div>
@@ -1294,7 +1239,7 @@
         </div>
     </div>
 
-    <script type="module" src="src/js/app.js?v=99"></script>
+    <script type="module" src="src/js/app.js?v=100"></script>
 </body>
 
 </html>

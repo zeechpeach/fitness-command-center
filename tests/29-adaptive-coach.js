@@ -23,7 +23,7 @@ const build = (page, minutes) => page.evaluate(m => {
   return {
     sets: Number((el.querySelector('.today-plan-meta')?.innerText.match(/(\d+) sets/) || [])[1]) || 0,
     names: [...el.querySelectorAll('.today-ex')].map(e => e.innerText.replace(/^[A-Z]\d\s*/, '').trim()),
-    text: el.innerText.replace(/\s+/g, ' ').trim()
+    text: el.textContent.replace(/\s+/g, ' ').trim()
   };
 }, minutes);
 

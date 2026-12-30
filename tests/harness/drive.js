@@ -125,6 +125,13 @@ async function boot(opts = {}) {
   // Let the auth callback and the concurrent startup loads settle.
   await page.waitForTimeout(1500);
 
+  // The session pills live in a collapsed drawer now; tests interact with
+  // them constantly, so open it the way a user's first tap would.
+  await page.evaluate(() => {
+    const drawer = document.getElementById('logtools');
+    if (drawer) drawer.open = true;
+  });
+
   return { browser, context, page, errors, consoleLogs, base };
 }
 

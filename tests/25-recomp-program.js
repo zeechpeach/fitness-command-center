@@ -20,7 +20,7 @@ const { realProgram } = require('./harness/seed');
     const state = await page.evaluate(() => ({
       panel: document.getElementById('program-panel').innerText.replace(/\s+/g, ' ').trim(),
       pills: [...document.querySelectorAll('#workout-day-selector .day-btn')]
-        .map(b => b.innerText.replace(/\s+/g, ' ').trim()),
+        .map(b => b.textContent.replace(/\s+/g, ' ').trim()),
       today: document.getElementById('today-panel').innerText.replace(/\s+/g, ' ').trim(),
       shoulderBar: [...document.querySelectorAll('#weekly-volume-panel .week-row')]
         .map(r => r.innerText.replace(/\s+/g, ' ').trim()).find(t => /Shoulders/.test(t)) || null,

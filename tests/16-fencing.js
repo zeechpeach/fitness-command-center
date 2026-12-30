@@ -20,7 +20,7 @@ const suggest = (page, minutes) => page.evaluate(m => {
       name: li.querySelector('.today-ex').innerText.trim(),
       meta: li.querySelector('.today-ex-meta').innerText.trim()
     })),
-    fatigue: el.querySelector('.today-fatigue')?.innerText.trim() || null,
+    fatigue: el.querySelector('.today-fatigue')?.textContent.trim() || null,
     isRest: !!el.querySelector('.today-rest')
   };
 }, minutes);
@@ -49,7 +49,7 @@ const setsIn = s => s.exercises.reduce((sum, e) => sum + parseInt(e.meta), 0);
     });
     console.log('fencing panel: ' + JSON.stringify(initial));
     F('the panel offers the floor, fencing kinds, deliberate cardio, Cindy and rest',
-      initial.kinds.join(',') === 'The floor · 10 min,Coaching,Training / lesson,Tournament,Incline walk,Bike,Cindy AMRAP,Rest day',
+      initial.kinds.join(',') === 'The floor · 10 min,Coaching,Training / lesson,Tournament,Incline walk,Bike,Jump rope,Cindy AMRAP,Rest day',
       JSON.stringify(initial.kinds));
     F('hours stay hidden until a kind is picked', initial.hoursShown === 0, String(initial.hoursShown));
     F('it shows the week total', /this week/i.test(initial.text), initial.text.slice(0, 80));

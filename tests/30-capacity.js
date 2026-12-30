@@ -34,7 +34,7 @@ const build = (page, minutes) => page.evaluate(m => {
   const el = document.getElementById('today-panel');
   return {
     sets: Number((el.querySelector('.today-plan-meta')?.innerText.match(/(\d+) sets/) || [])[1]) || 0,
-    text: el.innerText.replace(/\s+/g, ' ').trim()
+    text: el.textContent.replace(/\s+/g, ' ').trim()
   };
 }, minutes);
 

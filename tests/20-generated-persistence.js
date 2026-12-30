@@ -106,6 +106,8 @@ const { realProgram } = require('./harness/seed');
     await page.waitForTimeout(600);
     await page.evaluate(() => { window.suggestSessionFor(30); window.suggestPlaceFor('full'); });
     await page.waitForTimeout(300);
+    // The escape hatches live behind the card's fold now - open it first.
+    await page.evaluate(() => { document.querySelector('.today-more')?.setAttribute('open', ''); });
     await page.locator('.today-back').click();   // "Scrap it and suggest something else"
     await page.waitForTimeout(400);
     const state = await page.evaluate(() => ({

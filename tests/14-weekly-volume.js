@@ -59,7 +59,7 @@ function sundayOffset() {
   });
 
   console.log('week panel: ' + JSON.stringify(panel, null, 1));
-  F('the week panel renders on the Workout tab', panel.found && panel.visible, JSON.stringify(panel.found));
+  F('the week panel renders (now on the Analytics tab)', panel.found, JSON.stringify(panel.found));
   F('it shows a percentage', /^\d+%$/.test(panel.score || ''), JSON.stringify(panel.score));
   F('it says how many days are left', /left this week|Last day/.test(panel.sub || ''), JSON.stringify(panel.sub));
 
