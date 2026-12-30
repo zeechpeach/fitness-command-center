@@ -238,7 +238,7 @@ async function saveWorkoutToFirebase(workoutData) {
 // lets the programs and workouts queries run concurrently at startup.
 // Shown in Settings -> Data health and bumped with the ?v= cache-buster in
 // index.html, so "which code is this phone actually running" is answerable.
-const APP_VERSION = '101';
+const APP_VERSION = '102';
 
 let rawWorkouts = [];
 
@@ -470,6 +470,13 @@ function getDailyActivityCalories() {
     let total = 0;
 
     fencingEntriesBetween(from, today).forEach(entry => {
+        // The machine's own readout, when logged, beats any per-hour estimate:
+        // 30 minutes at 12% is not 30 minutes at flat.
+        const machine = parseFloat(entry.calories);
+        if (Number.isFinite(machine) && machine > 0) {
+            total += machine;
+            return;
+        }
         const hours = Math.min(Number(entry.hours) || 0, FENCING_HOURS_CAP);
         const kind = FENCING_KINDS[entry.kind];
         total += hours * (kind ? kind.calsPerHour : FENCING_CALS_PER_HOUR * fencingKindWeight(entry.kind));
@@ -1240,7 +1247,8 @@ function renderDataHealth() {
     const todayFencing = fencingEntriesBetween(today, today);
     const fencingLine = todayFencing.length
         ? todayFencing.map(e => `${formatFencingHours(e.hours)} ${
-            escapeHtml((FENCING_KINDS[e.kind] || { label: e.kind }).label.toLowerCase())}`).join('<br>')
+            escapeHtml((FENCING_KINDS[e.kind] || { label: e.kind }).label.toLowerCase())}${
+            parseFloat(e.calories) > 0 ? ` - ${Math.round(e.calories)} kcal (machine)` : ''}`).join('<br>')
         : 'none';
     const weeklyTarget = activeProgram && activeProgram.plan && activeProgram.plan.mode === 'adaptive'
         ? ` of ${activeProgram.plan.weeklySessions || 6}`
@@ -4751,7 +4759,7 @@ function refreshAfterFencingChange() {
     refreshAfterDataChange();
 }
 
-window.logFencing = async function (kind, hours) {
+window.logFencing = async function (kind, hours, details = {}) {
     if (!FENCING_KINDS[kind]) return;
     const entry = {
         date: getTodayDateString(),
@@ -4759,6 +4767,13 @@ window.logFencing = async function (kind, hours) {
         hours: Number(hours),
         createdAt: new Date().toISOString()
     };
+    // Machine truth beats estimates: the treadmill's own calorie readout and
+    // the settings that produced it ("12% @ 3.2") ride on the entry, and the
+    // calorie math prefers them wherever they exist.
+    const machineCals = parseFloat(details.calories);
+    if (Number.isFinite(machineCals) && machineCals > 0) entry.calories = Math.round(machineCals);
+    const note = typeof details.note === 'string' ? details.note.trim() : '';
+    if (note) entry.note = note.slice(0, 80);
     // Shown before the write lands. The panel is a tap target on a phone in a
     // gym car park; waiting on a round trip to redraw feels broken.
     if (!Array.isArray(window.fencingData)) window.fencingData = [];
@@ -4769,6 +4784,9 @@ window.logFencing = async function (kind, hours) {
     try {
         const ref = await addDoc(collection(db, 'fencing'), entry);
         entry.id = ref.id;
+        // The remove buttons key off the id, which only just arrived.
+        renderFencingPanel();
+        renderTodayPanel();
         showToast(`${hours}h ${FENCING_KINDS[kind].label.toLowerCase()} logged.`, 'success');
     } catch (e) {
         console.error('Error saving fencing:', e);
@@ -5233,6 +5251,8 @@ function renderFencingPanel() {
         todayEntries.forEach(entry => {
             const label = FENCING_KINDS[entry.kind] ? FENCING_KINDS[entry.kind].label : entry.kind;
             html += `<span class="fencing-entry">${formatFencingHours(entry.hours)} ${escapeHtml(label)}`;
+            if (parseFloat(entry.calories) > 0) html += ` &middot; ${Math.round(entry.calories)} kcal`;
+            if (entry.note) html += ` &middot; ${escapeHtml(entry.note)}`;
             if (entry.id) {
                 html += `<button type="button" class="fencing-remove" data-remove="${escapeHtml(entry.id)}"
                                  aria-label="Remove">&times;</button>`;
@@ -6651,9 +6671,15 @@ window.pickCardio = function (kind) {
 window.logCardio = function (minutes) {
     if (!cardioPick || !(minutes > 0)) return;
     const kind = cardioPick;
+    const kcalInput = document.getElementById('cardio-kcal');
+    const noteInput = document.getElementById('cardio-note');
+    const details = {
+        calories: kcalInput ? kcalInput.value : '',
+        note: noteInput ? noteInput.value : ''
+    };
     cardioPick = null;
     // Stored as fencing-entry hours like all activity, rounded to 2 decimals.
-    logFencing(kind, Math.round((minutes / 60) * 100) / 100);
+    logFencing(kind, Math.round((minutes / 60) * 100) / 100, details);
 };
 
 function renderTodayPanel() {
@@ -6854,8 +6880,13 @@ function renderTodayPanel() {
             .filter(e => CARDIO_KINDS.includes(e.kind));
         html += `<div class="cardio-row"><span class="cardio-label">Cardio today:</span>`;
         cardioDone.forEach(e => {
-            html += `<span class="fencing-entry">&#10003; ${Math.round((Number(e.hours) || 0) * 60)} min ${
-                escapeHtml((FENCING_KINDS[e.kind] || {}).label || e.kind).toLowerCase()}</span>`;
+            const bits = [`${Math.round((Number(e.hours) || 0) * 60)} min ${
+                escapeHtml((FENCING_KINDS[e.kind] || {}).label || e.kind).toLowerCase()}`];
+            if (parseFloat(e.calories) > 0) bits.push(`${Math.round(e.calories)} kcal`);
+            if (e.note) bits.push(escapeHtml(e.note));
+            html += `<span class="fencing-entry">&#10003; ${bits.join(' &middot; ')}${e.id
+                ? `<button type="button" class="fencing-remove" data-cardioremove="${escapeHtml(e.id)}" aria-label="Remove">&times;</button>`
+                : ''}</span>`;
         });
         CARDIO_KINDS.forEach(kind => {
             html += `<button type="button" class="today-chip cardio-chip${cardioPick === kind ? ' active' : ''}"
@@ -6863,7 +6894,15 @@ function renderTodayPanel() {
         });
         html += `</div>`;
         if (cardioPick) {
-            html += `<div class="cardio-row cardio-minutes">`;
+            // Machine truth, optional: fill what the screen says, then tap
+            // the minutes - or skip straight to the minutes for an estimate.
+            html += `<div class="cardio-row cardio-detail">
+                        <input type="number" inputmode="numeric" id="cardio-kcal" class="cardio-input"
+                               placeholder="kcal (from the screen)" aria-label="Calories from the machine">
+                        <input type="text" id="cardio-note" class="cardio-input cardio-note"
+                               placeholder="incline / speed / level" maxlength="80" aria-label="Settings note">
+                     </div>
+                     <div class="cardio-row cardio-minutes">`;
             CARDIO_MINUTE_CHIPS.forEach(m => {
                 html += `<button type="button" class="today-chip" data-cardiomin="${m}">${m} min</button>`;
             });
@@ -6878,6 +6917,9 @@ function renderTodayPanel() {
     });
     container.querySelectorAll('[data-cardiomin]').forEach(btn => {
         btn.addEventListener('click', () => logCardio(Number(btn.getAttribute('data-cardiomin'))));
+    });
+    container.querySelectorAll('[data-cardioremove]').forEach(btn => {
+        btn.addEventListener('click', () => removeFencing(btn.getAttribute('data-cardioremove')));
     });
     container.querySelectorAll('[data-minutes]').forEach(btn => {
         btn.addEventListener('click', () => suggestSessionFor(Number(btn.getAttribute('data-minutes'))));

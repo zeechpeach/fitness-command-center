@@ -154,6 +154,9 @@ function session(id, dayOffset, day, entries) {
     const logged = await page.evaluate(async () => {
       window.pickCardio('Bike');
       const minutes = [...document.querySelectorAll('[data-cardiomin]')].map(b => b.textContent.trim());
+      // The machine's own numbers ride along when given.
+      document.getElementById('cardio-kcal').value = '215';
+      document.getElementById('cardio-note').value = 'level 12';
       window.__writes.length = 0;
       window.logCardio(20);
       await new Promise(r => setTimeout(r, 400));
@@ -161,16 +164,20 @@ function session(id, dayOffset, day, entries) {
       return {
         minutes,
         entry: w && w.data,
-        panel: document.getElementById('today-panel').textContent.replace(/\s+/g, ' ')
+        panel: document.getElementById('today-panel').textContent.replace(/\s+/g, ' '),
+        removable: !!document.querySelector('#today-panel [data-cardioremove]')
       };
     });
     console.log('logged: ' + JSON.stringify(logged.entry));
     F('minutes come as one-tap chips', logged.minutes.join(',') === '10 min,15 min,20 min,30 min,45 min',
       JSON.stringify(logged.minutes));
-    F('20 minutes of bike saves as a real activity entry (0.33h)',
-      !!logged.entry && logged.entry.kind === 'Bike' && Math.abs(logged.entry.hours - 0.33) < 0.001,
+    F('20 minutes of bike saves with the MACHINE numbers attached (215 kcal, level 12)',
+      !!logged.entry && logged.entry.kind === 'Bike' && Math.abs(logged.entry.hours - 0.33) < 0.001
+        && logged.entry.calories === 215 && logged.entry.note === 'level 12',
       JSON.stringify(logged.entry));
-    F('the row shows it banked', /✓ 20 min bike/.test(logged.panel), logged.panel.slice(-200));
+    F('the row shows it banked with the machine numbers, and removable',
+      /✓ 20 min bike · 215 kcal · level 12/.test(logged.panel) && logged.removable,
+      logged.panel.slice(-260));
 
     F('no page errors', errors.length === 0, JSON.stringify(errors.map(e => e.message)));
     await browser.close();
