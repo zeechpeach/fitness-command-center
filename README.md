@@ -139,7 +139,11 @@ chain is unbroken.
   the next 30 days in one tap.
 - **Cardio is a first-class daily choice** during the block: incline walk,
   bike or jump rope picked on the today card, minutes in one tap, banked into
-  the chain and the calorie math.
+  the chain and the calorie math - with optional MACHINE numbers. The
+  treadmill's own calorie readout and the settings behind it ("12% @ 3.2")
+  ride on the entry, and wherever a machine number exists it beats the
+  per-hour estimate in the calorie math, because 30 minutes at 12% is not 30
+  minutes at flat. Banked entries remove in one tap.
 
 ### The tab is about the workout
 - **Session ratings appear only when there is something to answer** - a
